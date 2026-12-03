@@ -11,6 +11,8 @@ const shape = z.looseObject({
   sharedVolumeNames: z.record(z.string(), z.string()).catch({}),
   // Retries keep the same destination until all Radarr paths are reconciled.
   sharedVolumeRenameTargets: z.record(z.string(), z.string()).catch({}),
+  // Observed conflicts outlive grant changes while library paths still use them.
+  sharedVolumeNameConflicts: z.array(z.string()).catch([]),
   qbittorrentConnected: z.boolean().catch(false),
   qbittorrentClientId: z.number().nullable().catch(null),
   nzbgetConnected: z.boolean().catch(false),
