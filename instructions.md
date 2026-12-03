@@ -24,28 +24,29 @@
 5. Run **Connect qBittorrent**, **Connect NZBGet**, or both.
 6. If you use Prowlarr, run **Connect Prowlarr**. Indexers you add in Prowlarr then appear in Radarr on their own.
 7. Start Radarr, open the Web UI, and sign in.
-8. In your file manager, create a folder for your movies, such as `movies`.
+8. On the storage you chose, create a folder for your movies, such as `movies`.
 9. In Radarr, go to **Settings → Media Management → Root Folders → Add Root Folder** and pick that folder:
+   - Shared volume: `/mnt/volumes/<volume name>/movies`
    - FileBrowser Quantum: `/mnt/filebrowser/movies`
    - NextExplorer: `/mnt/nextexplorer/<location>/movies`, where `<location>` is one of NextExplorer's locations, such as `Files`
-10. Point a Jellyfin library at the same folder, then add movies in Radarr with **Movies → Add New**.
+10. Add movies in Radarr with **Movies → Add New**. If Jellyfin has access to the same storage, point a Jellyfin library at that folder.
 
 ## Keeping your library on a shared volume
 
 A shared volume is a folder StartOS manages outside any one service — on your server's drive, an external drive, or a network share — so several services, and other devices, can use the same files. You can use one in place of a file manager:
 
 1. In StartOS, open **System → Shared Volumes** and create a volume, or pick one you already have.
-2. Give Radarr **Read/write** access to it, either there or on this service's **Shared Volumes** tab, and give qBittorrent the same. There is nothing to choose in **Media Storage**.
-3. In qBittorrent, run **Set Download Location**, choose **Shared volume** and pick the same volume.
-4. In Radarr, add the root folder `/mnt/volumes/<volume name>/movies`.
+2. Give Radarr **Read/write** access to it, either there or on this service's **Shared Volumes** tab. You do not select the volume in **Media Storage**.
+3. If you use qBittorrent, give it **Read/write** access too, then run **Set Download Location**, choose **Shared volume** and pick the same volume. For NZBGet, select a file manager for its downloads and enable that file manager in Radarr's **Media Storage** action.
 
 Things to know:
 
 - **Each service needs its own access.** Radarr only imports downloads from a volume it has been given itself.
-- **Renaming a volume in StartOS renames its folder.** Radarr updates its root folders and your movies to the new path when it restarts; nothing on disk moves.
+- **Use a new name and finish each rename before starting another.** Radarr updates library paths on restart without moving files. If you rename a volume again during an unfinished update, restore the pending name shown in the service log and restart Radarr. If Radarr cannot recreate a root folder because it has read-only access, grant it read/write access and restart.
+- **Do not swap or reuse names during a rename.** Radarr cannot tell which volume an old path refers to once the name is shared. Give the volumes distinct names and repair any library paths that already refer to the wrong volume before retrying.
 - **Giving, changing, renaming or removing access restarts Radarr**, which takes a few seconds.
 - **If a volume is offline** — an unplugged drive, a network share that is down — Radarr keeps running, and the **Shared Volumes** health check names what is missing.
-- **Radarr shows a "mounted read-only" warning** under **System → Status** for a library on a shared volume. It is a false alarm; importing works.
+- **Radarr shows a "mounted read-only" warning** under **System → Status** even with a read/write shared-volume grant. With read/write access it is a false alarm; a read-only grant really does prevent writes.
 - **Back the volume up separately.** A backup of Radarr does not include the files on a shared volume; select the volume itself when you create a StartOS backup.
 
 ## Using Radarr

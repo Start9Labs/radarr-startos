@@ -15,10 +15,14 @@ export const nextexplorerMountpoint = '/mnt/nextexplorer'
 export const qbittorrentMountpoint = '/mnt/qbittorrent'
 export const nzbgetMountpoint = '/mnt/nzbget'
 export const prowlarrMountpoint = '/mnt/prowlarr'
-// Every granted shared volume is mounted here under its name. qBittorrent and
-// the other *arr packages use the same path, which is what lets one of them
-// open a file by the path another recorded.
+// Must match qBittorrent's shared-volume mount path.
 export const sharedVolumePath = (name: string) => `/mnt/volumes/${name}`
+
+// A grant counts as configured storage even when the volume is offline.
+export const hasMediaStorage = (
+  mediaSources: readonly string[],
+  sharedVolumes: readonly T.GrantedSharedVolume[],
+) => mediaSources.length > 0 || sharedVolumes.length > 0
 
 const local = `http://127.0.0.1:${uiPort}`
 
@@ -53,21 +57,59 @@ export type SharedVolume = { id: string; name: string; mounted: boolean }
 
 type Located = { id: number; path: string }
 
-/**
- * A shared volume renamed in StartOS is mounted under its new name, so every
- * path recorded under the old one is moved to match. Nothing on disk moves.
- * `store.json` remembers each volume's name only once that has succeeded, and
- * an offline volume keeps its old name there until it is back.
- */
+// Automatic rewrites require both names to identify the same volume ID.
 async function followRenamedVolumes(
   effects: T.Effects,
   request: ArrApi,
   volumes: SharedVolume[],
 ) {
-  const known = (await storeJson.read((s) => s.sharedVolumeNames).once()) ?? {}
-  const renames = volumes
-    .filter((v) => v.mounted && known[v.id] && known[v.id] !== v.name)
-    .map((v) => [sharedVolumePath(known[v.id]), sharedVolumePath(v.name)])
+  const state = await storeJson
+    .read((s) => ({
+      names: s.sharedVolumeNames,
+      targets: s.sharedVolumeRenameTargets,
+    }))
+    .once()
+  const known = state?.names ?? {}
+  const pending = state?.targets ?? {}
+  const grants = new Map(volumes.map(({ id, name }) => [id, name]))
+  const owners = new Set([...grants.keys(), ...Object.keys(pending)])
+  const renamed = volumes.flatMap(({ id, name, mounted }) => {
+    if (!mounted) return []
+    const target = pending[id]
+    if (target !== undefined && target !== name)
+      throw new Error(
+        `Shared volume ${id} has an unfinished rename to ${JSON.stringify(target)}. Restore that name and restart Radarr to finish before renaming again.`,
+      )
+    const previousName = known[id]
+    if (previousName === undefined || previousName === name) return []
+    for (const other of owners) {
+      if (other === id) continue
+      const conflict = [grants.get(other), known[other], pending[other]].find(
+        (otherName) => otherName === previousName || otherName === name,
+      )
+      if (conflict !== undefined)
+        throw new Error(
+          `Cannot follow shared volume ${id} from ${JSON.stringify(previousName)} to ${JSON.stringify(name)}: ${JSON.stringify(conflict)} also identifies volume ${other}. Resolve any library paths under the reused name before retrying.`,
+        )
+    }
+    return [{ id, name, previousName }]
+  })
+
+  if (renamed.some(({ id }) => pending[id] === undefined)) {
+    const targets = {
+      ...pending,
+      ...Object.fromEntries(renamed.map(({ id, name }) => [id, name])),
+    }
+    await storeJson.update(effects, (store) => {
+      if (!store) throw new Error('store.json is missing')
+      return { ...store, sharedVolumeRenameTargets: targets }
+    })
+  }
+
+  const renames = renamed.map(({ previousName, name }) => [
+    sharedVolumePath(previousName),
+    sharedVolumePath(name),
+  ])
   const moved = (path: string) => {
     for (const [from, to] of renames)
       if (path === from || path.startsWith(`${from}/`))
@@ -83,12 +125,9 @@ async function followRenamedVolumes(
     const library =
       await request<(Located & Record<string, unknown>)[]>('/movie')
 
-    const targets = new Set<string>()
     for (const { id, ...root } of roots) {
       const path = moved(root.path)
-      if (!path) continue
-      targets.add(path)
-      if (!roots.some((r) => r.path === path))
+      if (path && !roots.some((r) => r.path === path))
         await request('/rootfolder', 'POST', { ...root, path })
     }
 
@@ -130,20 +169,32 @@ async function followRenamedVolumes(
       await request('/collection', 'PUT', { collectionIds, rootFolderPath })
 
     for (const root of roots)
-      if (moved(root.path) && !targets.has(root.path))
-        await request(`/rootfolder/${root.id}`, 'DELETE')
-
-    for (const [from, to] of renames)
-      console.info(`Shared volume renamed: ${from} -> ${to}`)
+      if (moved(root.path)) await request(`/rootfolder/${root.id}`, 'DELETE')
   }
 
-  const names = Object.fromEntries(
-    volumes.map((v) => [v.id, (!v.mounted && known[v.id]) || v.name]),
+  const completed = new Set(renamed.map(({ id }) => id))
+  const remaining = Object.fromEntries(
+    Object.entries(pending).filter(([id]) => !completed.has(id)),
   )
-  if (JSON.stringify(names) !== JSON.stringify(known))
+  const names = Object.fromEntries([
+    ...Object.entries(known).filter(([id]) => remaining[id] !== undefined),
+    ...volumes.map(
+      ({ id, name, mounted }) =>
+        [id, mounted ? name : (known[id] ?? name)] as const,
+    ),
+  ])
+  if (completed.size > 0 || JSON.stringify(names) !== JSON.stringify(known))
     await storeJson.update(effects, (store) =>
-      store ? { ...store, sharedVolumeNames: names } : null,
+      store
+        ? {
+            ...store,
+            sharedVolumeNames: names,
+            sharedVolumeRenameTargets: remaining,
+          }
+        : null,
     )
+  for (const [from, to] of renames)
+    console.info(`Shared volume renamed: ${from} -> ${to}`)
 }
 
 export async function reconcile(

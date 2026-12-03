@@ -342,11 +342,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
         ? {
             ready: {
               display: i18n('Shared Volumes'),
-              // Decided when the volumes were mounted, so check once.
               gracePeriod: 0,
-              trigger: async function* () {
-                yield
-              },
+              trigger: sdk.trigger.onceTrigger,
               fn: () => {
                 const names = (mounted: boolean) =>
                   sharedVolumes

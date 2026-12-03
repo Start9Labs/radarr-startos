@@ -9,7 +9,7 @@
 > documentation is accurate and fully applicable — see the Documentation section of
 > `instructions.md` for links.
 
-[Radarr](https://github.com/Radarr/Radarr) is a movie collection manager: it watches for the movies you want, sends releases to a download client, and imports the finished files into a library. This package owns Radarr's API key and admin login, closes the first-run "create a login" screen, manages optional qBittorrent and NZBGet download clients, registers itself with Prowlarr for indexer sync, publishes its API key for dependents, and keeps the library in FileBrowser Quantum or NextExplorer — the same place qBittorrent and NZBGet save to and Jellyfin reads from.
+[Radarr](https://github.com/Radarr/Radarr) is a movie collection manager: it watches for the movies you want, sends releases to a download client, and imports the finished files into a library. This package owns Radarr's API key and admin login, closes the first-run "create a login" screen, manages optional qBittorrent and NZBGet download clients, registers itself with Prowlarr for indexer sync, publishes its API key for dependents, and keeps the library on a shared volume, in FileBrowser Quantum or in NextExplorer.
 
 - **Upstream repo:** <https://github.com/Radarr/Radarr>
 - **Wrapper repo:** <https://github.com/Start9Labs/radarr-startos>
@@ -76,7 +76,9 @@ Three volumes of its own, plus a read-write mount of each file manager the user 
 
 **Shared volumes follow the same contract by name.** Every shared volume granted to Radarr is mounted at `/mnt/volumes/<volume name>`, with nothing to select in Media Storage, and qBittorrent mounts each of its own grants at the same path. Grants do not pass through a dependency, so Radarr and qBittorrent each need their own access to a volume; a download Radarr cannot see is not imported. A volume that is offline at start (an unplugged drive, an unreachable share) leaves an empty read-only folder in its place and fails the Shared Volumes check; Radarr runs, and root folders on it show as missing until it is back. NZBGet has no shared-volume support, so its downloads still arrive through a file manager.
 
-**A rename is followed.** The mount point carries the volume's name, so `store.json` remembers the name each volume id was last mounted under. When a name differs at start, `reconcile` moves what Radarr recorded under the old path, through Radarr's API once it is up: each root folder is re-added at the new path, movies under it are bulk-edited onto the new root folder without moving files, movies outside every root folder are updated one at a time, collections are pointed at the new root folder, and the old root folder is deleted. Nothing on disk is touched. The names are saved only after all of that succeeds, so a failure is retried on the next start; a volume that is revoked is forgotten, so one renamed while Radarr had no access to it is not followed. Import lists, the recycling bin and remote path mappings that name the old path are not rewritten.
+**Renames update library paths, not the files.** Once Radarr is ready, `reconcile` re-adds affected root folders at their new paths, updates movies without moving files, updates collection root folders, and removes the old root folders. Radarr requires write access to recreate a root folder. Import lists, the recycling bin and remote path mappings are not rewritten.
+
+`store.json` records the last reconciled name by volume ID and saves the pending destination before the first API write. A retry continues to that destination; the last reconciled name advances and the pending destination clears in the same write after all API changes succeed. If a volume is offline or its grant is revoked mid-rename, both names are retained for when it returns. Revocation otherwise drops the name, so a rename made while Radarr had no grant is not followed. Reconciliation logs and refuses a rewrite if either name also identifies another granted volume or a pending rename. A name swap is not automatic.
 
 ## File Models
 
@@ -93,7 +95,8 @@ Three models.
 | `apiKey`                 | Install                                  | 32 hex characters; also published as `api-key` on `public`                       |
 | `adminPassword`          | Set Admin Password                       | Plaintext, because Radarr's API takes the password itself                        |
 | `mediaSources`           | Media Storage                            | `filebrowser`, `nextexplorer`, or both                                           |
-| `sharedVolumeNames`      | `reconcile`                              | Shared volume id to the name it was last mounted under; a difference is a rename |
+| `sharedVolumeNames`      | `reconcile`                              | Shared volume id to the last successfully reconciled name                        |
+| `sharedVolumeRenameTargets` | `reconcile`                           | Pending destination names by volume ID                                           |
 | `qbittorrentConnected`   | Connect qBittorrent                      | Whether qBittorrent is connected                                                 |
 | `qbittorrentClientId`    | `reconcile`                              | Radarr's id for `qBittorrent (StartOS)`                                          |
 | `nzbgetConnected`        | Connect NZBGet                           | Whether NZBGet is connected                                                      |
@@ -233,8 +236,7 @@ The movie files themselves live in a shared volume, FileBrowser Quantum or NextE
 2. **The API key is fixed by the package.** Regenerating it in the UI lasts only until the next start.
 3. **No local media storage.** Movies go to a shared volume, FileBrowser Quantum or NextExplorer; Radarr's own volume holds only its configuration.
 4. **The `qBittorrent (StartOS)` and `NZBGet (StartOS)` clients' name, enabled state, host, port, SSL, username and password, and qBittorrent's API key, are reset on every start.** Other settings, including categories, remain user-owned.
-5. **Radarr reports a library on a shared volume as read-only, and it is not.** **System → Status** shows "Mount containing a movie path is mounted read-only" because StartOS keeps a read-only placeholder mounted beneath each shared volume and Radarr reads that entry. Imports and renames work.
-6. **Shared volumes need StartOS 0.4.3 or later**, which this package requires.
+5. **Radarr reports even read/write shared-volume grants as read-only.** **System → Status** reads the read-only placeholder underneath the shared-volume mount. A read-only grant, unlike this warning, prevents writes and blocks root-folder recreation during a rename.
 
 ---
 
@@ -253,9 +255,9 @@ dependency_mounts:
   prowlarr: '/mnt/prowlarr (public, read-only)'
   filebrowser: '/mnt/filebrowser (read-write)'
   nextexplorer: '/mnt/nextexplorer (read-write)'
-shared_volumes: '/mnt/volumes/<name>, every granted one, read-write or read-only as granted'
   qbittorrent: '/mnt/qbittorrent (public, read-only)'
   nzbget: '/mnt/nzbget (public, read-only)'
+shared_volumes: '/mnt/volumes/<name>, every granted one, read-write or read-only as granted'
 file_models: [store.json, config.xml, public/api-key]
 startos_managed_env_vars: [PUID, PGID, TZ]
 dependencies:
