@@ -89,7 +89,7 @@ async function followRenamedVolumes(
       )
       if (conflict !== undefined)
         throw new Error(
-          `Cannot follow shared volume ${id} from ${JSON.stringify(previousName)} to ${JSON.stringify(name)}: ${JSON.stringify(conflict)} also identifies volume ${other}. Resolve any library paths under the reused name before retrying.`,
+          `Cannot follow shared volume ${id} from ${JSON.stringify(previousName)} to ${JSON.stringify(name)}: ${JSON.stringify(conflict)} also identifies volume ${other}. Rename this volume to a name no other volume has used. If that does not clear it, revoke and re-grant Radarr's access to this volume, which drops its old name, then repair its root folders in Radarr.`,
         )
     }
     return [{ id, name, previousName }]

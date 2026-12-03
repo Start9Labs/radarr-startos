@@ -43,7 +43,7 @@ Things to know:
 
 - **Each service needs its own access.** Radarr only imports downloads from a volume it has been given itself.
 - **Use a new name and finish each rename before starting another.** Radarr updates library paths on restart without moving files. If you rename a volume again during an unfinished update, restore the pending name shown in the service log and restart Radarr. If Radarr cannot recreate a root folder because it has read-only access, grant it read/write access and restart.
-- **Do not swap or reuse names during a rename.** Radarr cannot tell which volume an old path refers to once the name is shared. Give the volumes distinct names and repair any library paths that already refer to the wrong volume before retrying.
+- **Do not swap or reuse names during a rename.** Radarr cannot tell which volume an old path refers to once the name is shared. If the service log reports that a rename cannot be followed because a name identifies another volume, give the renamed volume a name no other volume has used. If the error remains, remove and re-give Radarr's access to the renamed volume, then fix its root folders in Radarr yourself.
 - **Giving, changing, renaming or removing access restarts Radarr**, which takes a few seconds.
 - **If a volume is offline** — an unplugged drive, a network share that is down — Radarr keeps running, and the **Shared Volumes** health check names what is missing.
 - **Radarr shows a "mounted read-only" warning** under **System → Status** even with a read/write shared-volume grant. With read/write access it is a false alarm; a read-only grant really does prevent writes.
