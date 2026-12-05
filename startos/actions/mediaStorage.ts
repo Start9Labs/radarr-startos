@@ -1,6 +1,7 @@
 import { storeJson } from '../fileModels/store.json'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
+import { hasMediaStorage } from '../utils'
 
 const { InputSpec, Value } = sdk
 
@@ -15,7 +16,6 @@ const inputSpec = InputSpec.of({
       nextexplorer: i18n('NextExplorer'),
     },
     default: [],
-    minLength: 1,
   }),
 })
 
@@ -25,7 +25,7 @@ export const mediaStorage = sdk.Action.withInput(
   async () => ({
     name: i18n('Media Storage'),
     description: i18n(
-      'Choose which file managers Radarr can read and write movies in. Each one is mounted read-write, and changing the selection restarts Radarr.',
+      'Choose which file managers Radarr can read and write movies in. Each one is mounted read-write, and changing the selection restarts Radarr. Shared volumes are not chosen here: give Radarr access to one in StartOS and it is mounted at /mnt/volumes/<volume name>.',
     ),
     warning: null,
     allowedStatuses: 'any',
@@ -40,6 +40,18 @@ export const mediaStorage = sdk.Action.withInput(
       (await storeJson.read((s) => s.mediaSources).const(effects)) ?? [],
   }),
 
-  async ({ effects, input }) =>
-    storeJson.merge(effects, { mediaSources: input.mediaSources }),
+  async ({ effects, input }) => {
+    if (
+      !hasMediaStorage(
+        input.mediaSources,
+        await sdk.getSharedVolumes(effects).once(),
+      )
+    )
+      throw new Error(
+        i18n(
+          'Choose where Radarr keeps your movies, or give it access to a shared volume',
+        ),
+      )
+    await storeJson.merge(effects, { mediaSources: input.mediaSources })
+  },
 )

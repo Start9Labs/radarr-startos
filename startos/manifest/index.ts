@@ -11,6 +11,7 @@ export const manifest = setupManifest({
   donationUrl: 'https://radarr.video/donate',
   description: { short, long },
   volumes: ['startos', 'main', 'public'],
+  sharedVolumes: true,
   images: {
     radarr: {
       source: { dockerTag: 'lscr.io/linuxserver/radarr:7.0.3.10918-ls328' },
