@@ -9,7 +9,7 @@
 > documentation is accurate and fully applicable — see the Documentation section of
 > `instructions.md` for links.
 
-[Radarr](https://github.com/Radarr/Radarr) is a movie collection manager: it watches for the movies you want, sends releases to a download client, and imports the finished files into a library. This package owns Radarr's API key and admin login, closes the first-run "create a login" screen, manages optional qBittorrent and NZBGet download clients, registers itself with Prowlarr for indexer sync, publishes its API key for dependents, and keeps the library in FileBrowser Quantum or NextExplorer — the same place qBittorrent and NZBGet save to and Jellyfin reads from.
+[Radarr](https://github.com/Radarr/Radarr) is a movie collection manager: it watches for the movies you want, sends releases to a download client, and imports the finished files into a library. This package owns Radarr's API key and admin login, closes the first-run "create a login" screen, manages optional qBittorrent and NZBGet download clients, registers itself with Prowlarr for indexer sync, publishes its API key for dependents, and keeps the library on a shared volume, in FileBrowser Quantum or in NextExplorer.
 
 - **Upstream repo:** <https://github.com/Radarr/Radarr>
 - **Wrapper repo:** <https://github.com/Start9Labs/radarr-startos>
@@ -58,20 +58,27 @@ The `reconcile` oneshot runs in the package's JavaScript context once `primary` 
 
 ## Volume and Data Layout
 
-Three volumes of its own, plus a read-write mount of each file manager the user selects and a read-only mount of each connected and installed download client's `public` volume.
+Three volumes of its own, plus a read-write mount of each file manager the user selects, every shared volume granted to it, and a read-only mount of each connected and installed download client's `public` volume.
 
-| Volume                 | Mount Point         | Purpose                                                                                                              |
-| ---------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `main`                 | `/config`           | `config.xml`, `radarr.db`, `logs.db`, `MediaCover/`, `logs/`, and scheduled database copies                          |
-| `startos`              | not mounted         | `store.json`                                                                                                         |
-| `public`               | not mounted         | `api-key`, for dependents to mount read-only                                                                         |
-| `filebrowser` `data`   | `/mnt/filebrowser`  | Movie library and downloads, when FileBrowser Quantum is selected                                                    |
-| `nextexplorer` `data`  | `/mnt/nextexplorer` | Movie library and downloads, when NextExplorer is selected; one directory per location                               |
-| `qbittorrent` `public` | `/mnt/qbittorrent`  | Read-only while connected and installed; qBittorrent's `api-key`                                                     |
-| `nzbget` `public`      | `/mnt/nzbget`       | Read-only while connected and installed; NZBGet's restricted username/password in `credentials.json`                 |
-| `prowlarr` `public`    | `/mnt/prowlarr`     | Read-only while Prowlarr is installed and the connection is on, undecided, or awaiting removal; Prowlarr's `api-key` |
+| Volume                 | Mount Point           | Purpose                                                                                                              |
+| ---------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `main`                 | `/config`             | `config.xml`, `radarr.db`, `logs.db`, `MediaCover/`, `logs/`, and scheduled database copies                          |
+| `startos`              | not mounted           | `store.json`                                                                                                         |
+| `public`               | not mounted           | `api-key`, for dependents to mount read-only                                                                         |
+| `filebrowser` `data`   | `/mnt/filebrowser`    | Movie library and downloads, when FileBrowser Quantum is selected                                                    |
+| `nextexplorer` `data`  | `/mnt/nextexplorer`   | Movie library and downloads, when NextExplorer is selected; one directory per location                               |
+| shared volumes         | `/mnt/volumes/<name>` | Movie library and downloads; every shared volume granted to Radarr, read-write or read-only as granted               |
+| `qbittorrent` `public` | `/mnt/qbittorrent`    | Read-only while connected and installed; qBittorrent's `api-key`                                                     |
+| `nzbget` `public`      | `/mnt/nzbget`         | Read-only while connected and installed; NZBGet's restricted username/password in `credentials.json`                 |
+| `prowlarr` `public`    | `/mnt/prowlarr`       | Read-only while Prowlarr is installed and the connection is on, undecided, or awaiting removal; Prowlarr's `api-key` |
 
 **The mount points are a contract with qBittorrent, NZBGet and Jellyfin.** qBittorrent and NZBGet mount the same volumes at the same paths, so a path either reports for a finished download is the path Radarr sees: no remote path mapping is needed, and a root folder on the same volume as the download lets Radarr hardlink instead of copy. Changing either mount point breaks that.
+
+**Shared volumes follow the same contract by name.** Every shared volume granted to Radarr is mounted at `/mnt/volumes/<volume name>`, with nothing to select in Media Storage, and qBittorrent mounts each of its own grants at the same path. Grants do not pass through a dependency, so Radarr and qBittorrent each need their own access to a volume; a download Radarr cannot see is not imported. A volume that is offline at start (an unplugged drive, an unreachable share) leaves an empty read-only folder in its place and fails the Shared Volumes check; Radarr runs, and root folders on it show as missing until it is back. NZBGet has no shared-volume support, so its downloads still arrive through a file manager.
+
+**Renames update library paths, not the files.** Once Radarr is ready, `reconcile` re-adds affected root folders at their new paths, updates movies without moving files, updates collection root folders, and removes the old root folders. Radarr requires write access to recreate a root folder. Import lists, the recycling bin and remote path mappings are not rewritten.
+
+`store.json` records the last reconciled name by volume ID and saves the pending destination before the first API write. A retry continues to that destination. The last reconciled name advances and the pending destination clears together after the API changes succeed or no root folder, movie, or collection root folder references either obsolete name. If a volume is offline or its grant is revoked mid-rename, both names are retained for when it returns. Revocation otherwise drops the name on a successful reconciliation that observes the missing grant. Before rewriting any paths, reconciliation records names it observes under multiple volume IDs. It refuses to rewrite from or to such a name while it has conflicting owners or Radarr still has a root folder, movie, or collection root folder under it. A grant change or a fresh name does not erase a conflict; see the manual repair steps in `instructions.md`.
 
 ## File Models
 
@@ -83,19 +90,22 @@ Three models.
 | `config.xml`         | XML    | Yes — `FileHelper.xml`    | Install init, then `setupMain` on every start     |
 | `api-key` (`public`) | text   | Yes — `FileHelper.string` | Every init, from `store.json` `apiKey`            |
 
-| `store.json` key         | Set by                                   | Notes                                                      |
-| ------------------------ | ---------------------------------------- | ---------------------------------------------------------- |
-| `apiKey`                 | Install                                  | 32 hex characters; also published as `api-key` on `public` |
-| `adminPassword`          | Set Admin Password                       | Plaintext, because Radarr's API takes the password itself  |
-| `mediaSources`           | Media Storage                            | `filebrowser`, `nextexplorer`, or both                     |
-| `qbittorrentConnected`   | Connect qBittorrent                      | Whether qBittorrent is connected                           |
-| `qbittorrentClientId`    | `reconcile`                              | Radarr's id for `qBittorrent (StartOS)`                    |
-| `nzbgetConnected`        | Connect NZBGet                           | Whether NZBGet is connected                                |
-| `nzbgetClientId`         | `reconcile`                              | Radarr's id for `NZBGet (StartOS)`                         |
-| `prowlarrConnected`      | Connect Prowlarr, the `prowlarr` oneshot | Whether Prowlarr syncs to Radarr; `null` until decided     |
-| `prowlarrAppId`          | the `prowlarr` oneshot                   | Prowlarr's id for `Radarr (StartOS)`                       |
-| `prowlarrLegacyPending`  | Install, the `prowlarr` oneshot          | Legacy ownership awaiting handoff; false on fresh installs |
-| `prowlarrRemovalPending` | Connect Prowlarr, the `prowlarr` oneshot | Disconnect awaiting reconciliation, even without an id     |
+| `store.json` key         | Set by                                   | Notes                                                                            |
+| ------------------------ | ---------------------------------------- | -------------------------------------------------------------------------------- |
+| `apiKey`                 | Install                                  | 32 hex characters; also published as `api-key` on `public`                       |
+| `adminPassword`          | Set Admin Password                       | Plaintext, because Radarr's API takes the password itself                        |
+| `mediaSources`           | Media Storage                            | `filebrowser`, `nextexplorer`, or both                                           |
+| `sharedVolumeNames`      | `reconcile`                              | Shared volume id to the last successfully reconciled name                        |
+| `sharedVolumeRenameTargets` | `reconcile`                           | Pending destination names by volume ID                                           |
+| `sharedVolumeNameConflicts` | `reconcile`                           | Names observed under more than one volume ID                                     |
+| `qbittorrentConnected`   | Connect qBittorrent                      | Whether qBittorrent is connected                                                 |
+| `qbittorrentClientId`    | `reconcile`                              | Radarr's id for `qBittorrent (StartOS)`                                          |
+| `nzbgetConnected`        | Connect NZBGet                           | Whether NZBGet is connected                                                      |
+| `nzbgetClientId`         | `reconcile`                              | Radarr's id for `NZBGet (StartOS)`                                               |
+| `prowlarrConnected`      | Connect Prowlarr, the `prowlarr` oneshot | Whether Prowlarr syncs to Radarr; `null` until decided                           |
+| `prowlarrAppId`          | the `prowlarr` oneshot                   | Prowlarr's id for `Radarr (StartOS)`                                             |
+| `prowlarrLegacyPending`  | Install, the `prowlarr` oneshot          | Legacy ownership awaiting handoff; false on fresh installs                       |
+| `prowlarrRemovalPending` | Connect Prowlarr, the `prowlarr` oneshot | Disconnect awaiting reconciliation, even without an id                           |
 
 `config.xml` is Radarr's own file and Radarr rewrites it whenever settings are saved. The package writes only these keys:
 
@@ -154,7 +164,7 @@ The host id is `ui-multi` and the internal port 7878; dependents resolve Radarr'
 
 ## Installation and First-Run Flow
 
-Install generates the API key, seeds `config.xml`, and raises two critical tasks: Set Admin Password and Media Storage. Radarr does not start until both are done.
+Install generates the API key, seeds `config.xml`, and raises two critical tasks: Set Admin Password and Media Storage. Radarr does not start until both are done; granting Radarr a shared volume clears the Media Storage task without running it.
 
 After that: connect qBittorrent or NZBGet, create a root folder, and add indexers, by hand or by running Connect Prowlarr. `instructions.md` walks through it.
 
@@ -176,6 +186,7 @@ Five actions, all available whether or not Radarr is running. Each writes `store
 - **What it changes:** `mediaSources` in `store.json`, which decides the mounts and which dependencies are declared.
 - **Cost:** a restart.
 - **Repeat safety:** safe. Dropping a file manager unmounts it; root folders on it go missing in Radarr until it is selected again, and nothing on disk is touched.
+- **Shared volumes** are not chosen here. The selection may be left empty once Radarr has access to a shared volume.
 
 ### Connect qBittorrent / Disconnect qBittorrent
 
@@ -200,16 +211,17 @@ Five actions, all available whether or not Radarr is running. Each writes `store
 
 ## Tasks
 
-| Task               | Raised when                 | Severity | Cleared by         |
-| ------------------ | --------------------------- | -------- | ------------------ |
-| Set Admin Password | No password in `store.json` | critical | Running the action |
-| Media Storage      | No file manager selected    | critical | Running the action |
+| Task               | Raised when                                           | Severity | Cleared by                                      |
+| ------------------ | ----------------------------------------------------- | -------- | ----------------------------------------------- |
+| Set Admin Password | No password in `store.json`                           | critical | Running the action                              |
+| Media Storage      | No file manager selected and no shared volume granted | critical | Running the action, or granting a shared volume |
 
 ## Health Checks
 
-| Check         | Probes                   | Failure means                                              |
-| ------------- | ------------------------ | ---------------------------------------------------------- |
-| Web Interface | `GET /ping` on port 7878 | Radarr is starting, migrating its database, or has crashed |
+| Check          | Probes                                                                                 | Failure means                                              |
+| -------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Web Interface  | `GET /ping` on port 7878                                                               | Radarr is starting, migrating its database, or has crashed |
+| Shared Volumes | Whether each granted shared volume mounted at start; present only while one is granted | A granted volume is offline; the message names it          |
 
 `/ping` answers without authentication. The `reconcile` oneshot has no check of its own; its errors are in the service log.
 
@@ -217,14 +229,15 @@ Five actions, all available whether or not Radarr is running. Each writes `store
 
 The `startos` and `main` volumes, excluding `MediaCover/` (poster and fanart cache, re-downloaded), `logs/`, `logs.db`, and `Backups/` (Radarr's own scheduled database copies, which the StartOS backup already covers). Radarr is stopped during the backup, so `radarr.db` is copied quiescent. The `public` volume is not backed up; init rewrites `api-key` from `store.json`.
 
-The movie files themselves live in FileBrowser Quantum or NextExplorer and are backed up with that service, not this one. A restore brings back the library database, settings, download clients, the API key and the admin password; restore the file manager too, or Radarr's root folders point at movies that are not there. The next start reconciles each managed download client with its downloader's live address and credentials.
+The movie files themselves live in a shared volume, FileBrowser Quantum or NextExplorer and are backed up with it, not with this service: a shared volume is its own item in a StartOS backup, and a restored one is a new volume that has to be granted again. A restore brings back the library database, settings, download clients, the API key and the admin password; restore the file manager too, or Radarr's root folders point at movies that are not there. The next start reconciles each managed download client with its downloader's live address and credentials.
 
 ## Limitations and Differences
 
 1. **Authentication cannot be turned off.** The package always applies Forms login with user `admin` on start; a different username or method set in the UI is reverted.
 2. **The API key is fixed by the package.** Regenerating it in the UI lasts only until the next start.
-3. **No local media storage.** Movies go to FileBrowser Quantum or NextExplorer; Radarr's own volume holds only its configuration.
+3. **No local media storage.** Movies go to a shared volume, FileBrowser Quantum or NextExplorer; Radarr's own volume holds only its configuration.
 4. **The `qBittorrent (StartOS)` and `NZBGet (StartOS)` clients' name, enabled state, host, port, SSL, username and password, and qBittorrent's API key, are reset on every start.** Other settings, including categories, remain user-owned.
+5. **Radarr reports even read/write shared-volume grants as read-only.** **System → Status** reads the read-only placeholder underneath the shared-volume mount. A read-only grant, unlike this warning, prevents writes and blocks root-folder recreation during a rename.
 
 ---
 
@@ -245,6 +258,7 @@ dependency_mounts:
   nextexplorer: '/mnt/nextexplorer (read-write)'
   qbittorrent: '/mnt/qbittorrent (public, read-only)'
   nzbget: '/mnt/nzbget (public, read-only)'
+shared_volumes: '/mnt/volumes/<name>, every granted one, read-write or read-only as granted'
 file_models: [store.json, config.xml, public/api-key]
 startos_managed_env_vars: [PUID, PGID, TZ]
 dependencies:
@@ -266,7 +280,7 @@ actions:
 tasks:
   - { action: set-admin-password, severity: critical }
   - { action: media-storage, severity: critical }
-health_checks: [primary]
+health_checks: [primary, shared-volumes]
 oneshots: [reconcile, prowlarr]
 api_key: 'store.json apiKey (startos volume); published as public api-key on every init; enforced into config.xml ApiKey on every start'
 ```

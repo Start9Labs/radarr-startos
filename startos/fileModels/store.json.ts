@@ -7,6 +7,12 @@ const shape = z.looseObject({
   apiKey: z.string(),
   adminPassword: nullableString,
   mediaSources: z.array(z.enum(['filebrowser', 'nextexplorer'])).catch([]),
+  // Last reconciled name by volume ID, not necessarily the mounted name.
+  sharedVolumeNames: z.record(z.string(), z.string()).catch({}),
+  // Retries keep the same destination until all Radarr paths are reconciled.
+  sharedVolumeRenameTargets: z.record(z.string(), z.string()).catch({}),
+  // Observed conflicts outlive grant changes while library paths still use them.
+  sharedVolumeNameConflicts: z.array(z.string()).catch([]),
   qbittorrentConnected: z.boolean().catch(false),
   qbittorrentClientId: z.number().nullable().catch(null),
   nzbgetConnected: z.boolean().catch(false),
