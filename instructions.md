@@ -43,7 +43,7 @@ Things to know:
 
 - **Each service needs its own access.** Radarr only imports downloads from a volume it has been given itself.
 - **Use a new name and finish each rename before starting another.** Radarr updates library paths on restart without moving files. If you rename a volume again during an unfinished update, restore the pending name shown in the service log and restart Radarr, or follow the manual recovery steps below. If Radarr cannot recreate a root folder because it has read-only access, grant it read/write access and restart.
-- **Do not swap or reuse names during a rename.** Radarr cannot tell which volume an old path refers to once the name is shared. If a name conflict blocks the update, use the manual recovery steps below.
+- **Do not reuse a name that Radarr still references**, even if you removed its grant. Radarr cannot tell which volume an old path refers to once another volume has used the name. If a name conflict blocks an update, use the manual recovery steps below.
 - **Giving, changing, renaming or removing access restarts Radarr**, which takes a few seconds.
 - **If a volume is offline** — an unplugged drive, a network share that is down — Radarr keeps running, and the **Shared Volumes** health check names what is missing.
 - **Radarr shows a "mounted read-only" warning** under **System → Status** even with a read/write shared-volume grant. With read/write access it is a false alarm; a read-only grant really does prevent writes.
@@ -51,7 +51,7 @@ Things to know:
 
 ### Fixing library paths after a blocked rename
 
-1. Give each affected volume a fresh name, including any volume still using an old or pending name shown in the service log. Keep Radarr's grants in place; removing and restoring access does not reset a pending rename.
+1. Give each affected volume a fresh name, including any volume still using an old or pending name shown in the service log. Give Radarr access again to any revoked volume whose files you want in the library. Removing and restoring access does not reset a pending rename.
 2. In Radarr, add the root folders at the new paths. Update affected movie paths and collection root folders to point at the files on the correct volumes. If Radarr offers to move files, choose **No**. Remove the obsolete root folders from Radarr's settings once no movies or collections use them.
 3. Restart Radarr after all references to the obsolete paths have been removed. It can then record the current names without rewriting the repaired library.
 

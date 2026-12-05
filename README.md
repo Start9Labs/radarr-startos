@@ -78,7 +78,9 @@ Three volumes of its own, plus a read-write mount of each file manager the user 
 
 **Renames update library paths, not the files.** Once Radarr is ready, `reconcile` re-adds affected root folders at their new paths, updates movies without moving files, updates collection root folders, and removes the old root folders. Radarr requires write access to recreate a root folder. Import lists, the recycling bin and remote path mappings are not rewritten.
 
-`store.json` records the last reconciled name by volume ID and saves the pending destination before the first API write. A retry continues to that destination. The last reconciled name advances and the pending destination clears together after the API changes succeed or no root folder, movie, or collection root folder references either obsolete name. If a volume is offline or its grant is revoked mid-rename, both names are retained for when it returns. Revocation otherwise drops the name on a successful reconciliation that observes the missing grant. Before rewriting any paths, reconciliation records names it observes under multiple volume IDs. It refuses to rewrite from or to such a name while it has conflicting owners or Radarr still has a root folder, movie, or collection root folder under it. A grant change or a fresh name does not erase a conflict; see the manual repair steps in `instructions.md`.
+`store.json` records each volume ID's first granted name before Radarr starts. Reconciliation saves the pending destination before the first API write. A retry continues to that destination. The last reconciled name advances and the pending destination clears together after the API changes succeed or no root folder, movie, or collection root folder references either obsolete name. An unfinished rename retains both names if the volume goes offline or its grant is revoked. Otherwise, a revoked volume keeps its last name while Radarr still references it.
+
+Before Radarr starts, the package also records names it observes under multiple volume IDs. Reconciliation refuses to rewrite from or to such a name while it has conflicting owners or Radarr still has a root folder, movie, or collection root folder under it. A grant change or a fresh name does not erase a conflict that still has library references; see the manual repair steps in `instructions.md`.
 
 ## File Models
 
@@ -95,9 +97,9 @@ Three models.
 | `apiKey`                 | Install                                  | 32 hex characters; also published as `api-key` on `public`                       |
 | `adminPassword`          | Set Admin Password                       | Plaintext, because Radarr's API takes the password itself                        |
 | `mediaSources`           | Media Storage                            | `filebrowser`, `nextexplorer`, or both                                           |
-| `sharedVolumeNames`      | `reconcile`                              | Shared volume id to the last successfully reconciled name                        |
+| `sharedVolumeNames`      | Startup, `reconcile`                     | First granted or last reconciled name by shared volume ID                        |
 | `sharedVolumeRenameTargets` | `reconcile`                           | Pending destination names by volume ID                                           |
-| `sharedVolumeNameConflicts` | `reconcile`                           | Names observed under more than one volume ID                                     |
+| `sharedVolumeNameConflicts` | Startup, `reconcile`                  | Names observed under more than one volume ID                                     |
 | `qbittorrentConnected`   | Connect qBittorrent                      | Whether qBittorrent is connected                                                 |
 | `qbittorrentClientId`    | `reconcile`                              | Radarr's id for `qBittorrent (StartOS)`                                          |
 | `nzbgetConnected`        | Connect NZBGet                           | Whether NZBGet is connected                                                      |

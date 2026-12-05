@@ -66,6 +66,56 @@ type SharedVolumePathState = Pick<
   'sharedVolumeNames' | 'sharedVolumeRenameTargets' | 'sharedVolumeNameConflicts'
 >
 
+type VolumeNames = SharedVolumePathState['sharedVolumeNames']
+
+function conflictingVolumeNames(
+  known: VolumeNames,
+  pending: VolumeNames,
+  volumes: readonly SharedVolume[],
+) {
+  const owners = new Map<string, string>()
+  const conflicts = new Set<string>()
+  for (const [id, name] of [
+    ...Object.entries(known),
+    ...Object.entries(pending),
+    ...volumes.map(({ id, name }) => [id, name] as const),
+  ]) {
+    const owner = owners.get(name)
+    if (owner !== undefined && owner !== id) conflicts.add(name)
+    owners.set(name, id)
+  }
+  return conflicts
+}
+
+/** Radarr must not expose new mounts before their names are recorded. */
+export async function rememberSharedVolumeGrants(
+  effects: T.Effects,
+  volumes: readonly SharedVolume[],
+) {
+  if (!volumes.length) return
+  await storeJson.update(effects, (store) => {
+    if (!store) throw new Error('store.json is missing')
+    const newGrants = volumes.filter(
+      ({ id }) => store.sharedVolumeNames[id] === undefined,
+    )
+    const names = {
+      ...store.sharedVolumeNames,
+      ...Object.fromEntries(newGrants.map(({ id, name }) => [id, name])),
+    }
+    const recorded = new Set(store.sharedVolumeNameConflicts)
+    const conflicts = new Set([
+      ...recorded,
+      ...conflictingVolumeNames(names, store.sharedVolumeRenameTargets, volumes),
+    ])
+    if (!newGrants.length && conflicts.size === recorded.size) return null
+    return {
+      ...store,
+      sharedVolumeNames: names,
+      sharedVolumeNameConflicts: [...conflicts],
+    }
+  })
+}
+
 // Automatic rewrites require both names to identify the same volume ID.
 async function followRenamedVolumes(
   effects: T.Effects,
@@ -86,25 +136,9 @@ async function followRenamedVolumes(
     })
   const known = state?.names ?? {}
   const pending = state?.targets ?? {}
-  const grants = new Map(volumes.map(({ id, name }) => [id, name]))
-  const owners = new Map<string, string>()
-  const collisions = new Set<string>()
-  for (const id of new Set([
-    ...Object.keys(known),
-    ...Object.keys(pending),
-    ...grants.keys(),
-  ])) {
-    for (const name of [known[id], pending[id], grants.get(id)]) {
-      if (name === undefined) continue
-      const owner = owners.get(name)
-      if (owner !== undefined && owner !== id) collisions.add(name)
-      owners.set(name, id)
-    }
-  }
-  const recorded = new Set(state?.conflicts)
-  const reserved = new Set([...recorded, ...collisions])
-  if (reserved.size > recorded.size)
-    await savePathState({ sharedVolumeNameConflicts: [...reserved] })
+  const grantedIds = new Set(volumes.map(({ id }) => id))
+  const ungranted = Object.entries(known).filter(([id]) => !grantedIds.has(id))
+  const reserved = new Set(state?.conflicts)
   const changed = volumes.filter(
     ({ id, name, mounted }) =>
       mounted &&
@@ -112,7 +146,7 @@ async function followRenamedVolumes(
       (known[id] !== name || pending[id] !== undefined),
   )
   const [folders, library, collectionPaths] =
-    changed.length || reserved.size
+    changed.length || reserved.size || ungranted.length
       ? await Promise.all([
           request<Located[]>('/rootfolder'),
           request<Located[]>('/movie'),
@@ -133,9 +167,13 @@ async function followRenamedVolumes(
     const prefix = sharedVolumePath(name)
     return paths.some((path) => isWithin(path, prefix))
   }
-  const blocked = new Set(
-    [...reserved].filter((name) => collisions.has(name) || hasPathsUnder(name)),
-  )
+  const referencedConflicts = [...reserved].filter(hasPathsUnder)
+  const activeConflicts = (names: VolumeNames, targets: VolumeNames) =>
+    new Set([
+      ...referencedConflicts,
+      ...conflictingVolumeNames(names, targets, volumes),
+    ])
+  const blocked = activeConflicts(known, pending)
 
   const renamed = changed.flatMap(({ id, name }) => {
     const previousName = known[id]
@@ -228,21 +266,24 @@ async function followRenamedVolumes(
     Object.entries(pending).filter(([id]) => !completed.has(id)),
   )
   const names = Object.fromEntries([
-    ...Object.entries(known).filter(([id]) => remaining[id] !== undefined),
+    ...ungranted.filter(
+      ([id, name]) => remaining[id] !== undefined || hasPathsUnder(name),
+    ),
     ...volumes.map(
       ({ id, name, mounted }) =>
         [id, mounted ? name : (known[id] ?? name)] as const,
     ),
   ])
+  const conflicts = activeConflicts(names, remaining)
   if (
     completed.size > 0 ||
     JSON.stringify(names) !== JSON.stringify(known) ||
-    blocked.size < reserved.size
+    conflicts.size < reserved.size
   )
     await savePathState({
       sharedVolumeNames: names,
       sharedVolumeRenameTargets: remaining,
-      sharedVolumeNameConflicts: [...blocked],
+      sharedVolumeNameConflicts: [...conflicts],
     })
   for (const [from, to] of renames)
     console.info(`Shared volume renamed: ${from} -> ${to}`)

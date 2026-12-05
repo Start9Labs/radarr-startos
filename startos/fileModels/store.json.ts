@@ -7,7 +7,8 @@ const shape = z.looseObject({
   apiKey: z.string(),
   adminPassword: nullableString,
   mediaSources: z.array(z.enum(['filebrowser', 'nextexplorer'])).catch([]),
-  // Last reconciled name by volume ID, not necessarily the mounted name.
+  // First granted or last reconciled name by volume ID.
+  // A revoked volume keeps its name while library paths still refer to it.
   sharedVolumeNames: z.record(z.string(), z.string()).catch({}),
   // Retries keep the same destination until all Radarr paths are reconciled.
   sharedVolumeRenameTargets: z.record(z.string(), z.string()).catch({}),

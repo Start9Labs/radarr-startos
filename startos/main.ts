@@ -30,6 +30,7 @@ import {
   nzbgetMountpoint,
   prowlarrMountpoint,
   reconcile,
+  rememberSharedVolumeGrants,
   SharedVolume,
   sharedVolumePath,
   uiHostId,
@@ -232,6 +233,8 @@ export const main = sdk.setupMain(async ({ effects }) => {
           .read((legacy) => ({ entry: legacy.radarr ?? null }))
           .const(effects)
       : null
+
+  await rememberSharedVolumeGrants(effects, sharedVolumes)
 
   return sdk.Daemons.of(effects)
     .addDaemon('primary', {
