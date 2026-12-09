@@ -1,18 +1,18 @@
 import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
 
 export const current = VersionInfo.of({
-  version: '7.0.3.10918:1',
+  version: '7.0.3.10918:2',
   releaseNotes: {
     en_US:
-      'Added Connect Prowlarr: Radarr now connects itself to Prowlarr on this server, which syncs its indexers to Radarr. If Prowlarr already syncs to Radarr, the connection is kept automatically.',
+      'Radarr can now keep your movie library on StartOS shared volumes. Radarr and qBittorrent use the same mount paths, so imports need no remote path mapping and can use hardlinks when the library and downloads share a volume. Requires StartOS 0.4.3 or later.',
     es_ES:
-      'Se añadió Conectar Prowlarr: Radarr ahora se conecta por sí mismo a Prowlarr en este servidor, que sincroniza sus indexadores con Radarr. Si Prowlarr ya sincroniza con Radarr, la conexión se mantiene automáticamente.',
+      'Radarr ahora puede guardar tu biblioteca de películas en volúmenes compartidos de StartOS. Radarr y qBittorrent usan las mismas rutas de montaje, por lo que las importaciones no necesitan asignaciones de rutas remotas y pueden usar enlaces duros si la biblioteca y las descargas están en el mismo volumen. Requiere StartOS 0.4.3 o posterior.',
     de_DE:
-      'Prowlarr verbinden hinzugefügt: Radarr verbindet sich jetzt selbst mit Prowlarr auf diesem Server, das seine Indexer mit Radarr synchronisiert. Synchronisiert Prowlarr bereits mit Radarr, bleibt die Verbindung automatisch bestehen.',
+      'Radarr kann Ihre Filmbibliothek jetzt auf geteilten StartOS-Volumes ablegen. Radarr und qBittorrent nutzen dieselben Einhängepfade. Importe benötigen daher keine Zuordnung von Remote-Pfaden und können Hardlinks verwenden, wenn Bibliothek und Downloads auf demselben Volume liegen. Erfordert StartOS 0.4.3 oder neuer.',
     pl_PL:
-      'Dodano Połącz Prowlarr: Radarr sam łączy się teraz z Prowlarr na tym serwerze, który synchronizuje do niego swoje indeksatory. Jeśli Prowlarr już synchronizuje się z Radarr, połączenie zostaje zachowane automatycznie.',
+      'Radarr może teraz przechowywać bibliotekę filmów na woluminach współdzielonych StartOS. Radarr i qBittorrent używają tych samych ścieżek montowania, więc import nie wymaga mapowania ścieżek zdalnych i może korzystać z dowiązań twardych, jeśli biblioteka i pobrane pliki są na tym samym woluminie. Wymaga StartOS 0.4.3 lub nowszego.',
     fr_FR:
-      'Ajout de Connecter Prowlarr : Radarr se connecte désormais lui-même à Prowlarr sur ce serveur, qui synchronise ses indexeurs avec Radarr. Si Prowlarr synchronise déjà Radarr, la connexion est conservée automatiquement.',
+      'Radarr peut désormais conserver votre bibliothèque de films sur des volumes partagés StartOS. Radarr et qBittorrent utilisent les mêmes chemins de montage : les imports ne nécessitent donc pas de correspondance de chemins distants et peuvent utiliser des liens physiques si la bibliothèque et les téléchargements se trouvent sur le même volume. Nécessite StartOS 0.4.3 ou ultérieur.',
   },
   migrations: { up: async () => {}, down: IMPOSSIBLE },
 })
