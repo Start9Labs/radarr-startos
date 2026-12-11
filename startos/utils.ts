@@ -63,7 +63,9 @@ const isWithin = (path: string, prefix: string) =>
 
 type SharedVolumePathState = Pick<
   StoreType,
-  'sharedVolumeNames' | 'sharedVolumeRenameTargets' | 'sharedVolumeNameConflicts'
+  | 'sharedVolumeNames'
+  | 'sharedVolumeRenameTargets'
+  | 'sharedVolumeNameConflicts'
 >
 
 type VolumeNames = SharedVolumePathState['sharedVolumeNames']
@@ -105,7 +107,11 @@ export async function rememberSharedVolumeGrants(
     const recorded = new Set(store.sharedVolumeNameConflicts)
     const conflicts = new Set([
       ...recorded,
-      ...conflictingVolumeNames(names, store.sharedVolumeRenameTargets, volumes),
+      ...conflictingVolumeNames(
+        names,
+        store.sharedVolumeRenameTargets,
+        volumes,
+      ),
     ])
     if (!newGrants.length && conflicts.size === recorded.size) return null
     return {
