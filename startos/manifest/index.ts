@@ -14,7 +14,7 @@ export const manifest = setupManifest({
   sharedVolumes: true,
   images: {
     radarr: {
-      source: { dockerTag: 'lscr.io/linuxserver/radarr:7.0.3.10918-ls330' },
+      source: { dockerTag: 'lscr.io/linuxserver/radarr:7.0.3.10918-ls331' },
       arch: ['x86_64', 'aarch64'],
     },
   },
