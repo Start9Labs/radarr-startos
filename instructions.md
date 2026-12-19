@@ -20,8 +20,8 @@
 1. Install FileBrowser Quantum or NextExplorer, if you have neither. To use a StartOS shared volume instead, follow [Keeping your library on a shared volume](#keeping-your-library-on-a-shared-volume) in place of steps 1, 3 and 4.
 2. Run **Set Admin Password** and save the username and password it shows.
 3. Run **Media Storage** and choose FileBrowser Quantum, NextExplorer, or both.
-4. In qBittorrent or NZBGet, run **Set Download Location** and choose the same file manager. Radarr can only import downloads it can see, and moves them fastest when they are on the same file manager as your library. Configure your news server in NZBGet if using Usenet.
-5. Run **Connect qBittorrent**, **Connect NZBGet**, or both.
+4. In qBittorrent or NZBGet, run **Set Download Location** and choose the same file manager. Radarr can only import downloads it can see, and moves them fastest when they are on the same file manager as your library.
+5. Run **Connect qBittorrent**, **Connect NZBGet**, or both. If you use NZBGet, configure your news server there.
 6. If you use Prowlarr, run **Connect Prowlarr**. Indexers you add in Prowlarr then appear in Radarr on their own.
 7. Start Radarr, open the Web UI, and sign in.
 8. On the storage you chose, create a folder for your movies, such as `movies`.
@@ -37,7 +37,7 @@ A shared volume is a folder StartOS manages outside any one service — on your 
 
 1. In StartOS, open **System → Shared Volumes** and create a volume, or pick one you already have.
 2. Give Radarr **Read/write** access to it, either there or on this service's **Shared Volumes** tab. You do not select the volume in **Media Storage**.
-3. If you use qBittorrent, give it **Read/write** access too, then run **Set Download Location**, choose **Shared volume** and pick the same volume. For NZBGet, select a file manager for its downloads and enable that file manager in Radarr's **Media Storage** action.
+3. If you use qBittorrent or NZBGet, give it **Read/write** access too, then run its **Set Download Location** action, choose **Shared volume** and pick the same volume. If the action has no **Shared volume** option, update the download client first.
 
 Things to know:
 

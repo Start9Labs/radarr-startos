@@ -74,7 +74,7 @@ Three volumes of its own, plus a read-write mount of each file manager the user 
 
 **The mount points are a contract with qBittorrent, NZBGet and Jellyfin.** qBittorrent and NZBGet mount the same volumes at the same paths, so a path either reports for a finished download is the path Radarr sees: no remote path mapping is needed, and a root folder on the same volume as the download lets Radarr hardlink instead of copy. Changing either mount point breaks that.
 
-**Shared volumes follow the same contract by name.** Every shared volume granted to Radarr is mounted at `/mnt/volumes/<volume name>`, with nothing to select in Media Storage, and qBittorrent mounts each of its own grants at the same path. Grants do not pass through a dependency, so Radarr and qBittorrent each need their own access to a volume; a download Radarr cannot see is not imported. A volume that is offline at start (an unplugged drive, an unreachable share) leaves an empty read-only folder in its place and fails the Shared Volumes check; Radarr runs, and root folders on it show as missing until it is back. NZBGet has no shared-volume support, so its downloads still arrive through a file manager.
+**Shared volumes follow the same contract by name.** Every shared volume granted to Radarr is mounted at `/mnt/volumes/<volume name>`, with nothing to select in Media Storage, and qBittorrent and NZBGet each mount their own grants at the same path. Grants do not pass through a dependency, so Radarr and the download client each need their own access to a volume; a download Radarr cannot see is not imported. A volume that is offline at start (an unplugged drive, an unreachable share) leaves an empty read-only folder in its place and fails the Shared Volumes check; Radarr runs, and root folders on it show as missing until it is back.
 
 **Renames update library paths, not the files.** Once Radarr is ready, `reconcile` re-adds affected root folders at their new paths, updates movies without moving files, updates collection root folders, and removes the old root folders. Radarr requires write access to recreate a root folder. Import lists, the recycling bin and remote path mappings are not rewritten.
 
@@ -92,22 +92,22 @@ Three models.
 | `config.xml`         | XML    | Yes — `FileHelper.xml`    | Install init, then `setupMain` on every start     |
 | `api-key` (`public`) | text   | Yes — `FileHelper.string` | Every init, from `store.json` `apiKey`            |
 
-| `store.json` key         | Set by                                   | Notes                                                                            |
-| ------------------------ | ---------------------------------------- | -------------------------------------------------------------------------------- |
-| `apiKey`                 | Install                                  | 32 hex characters; also published as `api-key` on `public`                       |
-| `adminPassword`          | Set Admin Password                       | Plaintext, because Radarr's API takes the password itself                        |
-| `mediaSources`           | Media Storage                            | `filebrowser`, `nextexplorer`, or both                                           |
-| `sharedVolumeNames`      | Startup, `reconcile`                     | First granted or last reconciled name by shared volume ID                        |
-| `sharedVolumeRenameTargets` | `reconcile`                           | Pending destination names by volume ID                                           |
-| `sharedVolumeNameConflicts` | Startup, `reconcile`                  | Names observed under more than one volume ID                                     |
-| `qbittorrentConnected`   | Connect qBittorrent                      | Whether qBittorrent is connected                                                 |
-| `qbittorrentClientId`    | `reconcile`                              | Radarr's id for `qBittorrent (StartOS)`                                          |
-| `nzbgetConnected`        | Connect NZBGet                           | Whether NZBGet is connected                                                      |
-| `nzbgetClientId`         | `reconcile`                              | Radarr's id for `NZBGet (StartOS)`                                               |
-| `prowlarrConnected`      | Connect Prowlarr, the `prowlarr` oneshot | Whether Prowlarr syncs to Radarr; `null` until decided                           |
-| `prowlarrAppId`          | the `prowlarr` oneshot                   | Prowlarr's id for `Radarr (StartOS)`                                             |
-| `prowlarrLegacyPending`  | Install, the `prowlarr` oneshot          | Legacy ownership awaiting handoff; false on fresh installs                       |
-| `prowlarrRemovalPending` | Connect Prowlarr, the `prowlarr` oneshot | Disconnect awaiting reconciliation, even without an id                           |
+| `store.json` key            | Set by                                   | Notes                                                      |
+| --------------------------- | ---------------------------------------- | ---------------------------------------------------------- |
+| `apiKey`                    | Install                                  | 32 hex characters; also published as `api-key` on `public` |
+| `adminPassword`             | Set Admin Password                       | Plaintext, because Radarr's API takes the password itself  |
+| `mediaSources`              | Media Storage                            | `filebrowser`, `nextexplorer`, or both                     |
+| `sharedVolumeNames`         | Startup, `reconcile`                     | First granted or last reconciled name by shared volume ID  |
+| `sharedVolumeRenameTargets` | `reconcile`                              | Pending destination names by volume ID                     |
+| `sharedVolumeNameConflicts` | Startup, `reconcile`                     | Names observed under more than one volume ID               |
+| `qbittorrentConnected`      | Connect qBittorrent                      | Whether qBittorrent is connected                           |
+| `qbittorrentClientId`       | `reconcile`                              | Radarr's id for `qBittorrent (StartOS)`                    |
+| `nzbgetConnected`           | Connect NZBGet                           | Whether NZBGet is connected                                |
+| `nzbgetClientId`            | `reconcile`                              | Radarr's id for `NZBGet (StartOS)`                         |
+| `prowlarrConnected`         | Connect Prowlarr, the `prowlarr` oneshot | Whether Prowlarr syncs to Radarr; `null` until decided     |
+| `prowlarrAppId`             | the `prowlarr` oneshot                   | Prowlarr's id for `Radarr (StartOS)`                       |
+| `prowlarrLegacyPending`     | Install, the `prowlarr` oneshot          | Legacy ownership awaiting handoff; false on fresh installs |
+| `prowlarrRemovalPending`    | Connect Prowlarr, the `prowlarr` oneshot | Disconnect awaiting reconciliation, even without an id     |
 
 `config.xml` is Radarr's own file and Radarr rewrites it whenever settings are saved. The package writes only these keys:
 
@@ -199,7 +199,7 @@ Five actions, all available whether or not Radarr is running. Each writes `store
 
 ### Connect NZBGet / Disconnect NZBGet
 
-- **When:** once to connect, again to disconnect. Select NZBGet's file manager in Media Storage for imports; no reconnection is needed after its admin password changes.
+- **When:** once to connect, again to disconnect. No reconnection is needed after its admin password changes.
 - **What it changes:** toggles `nzbgetConnected` in `store.json`, which declares the dependency, mounts NZBGet's `public` volume while connected and installed, and has `reconcile` create, update or delete the reserved `NZBGet (StartOS)` record. The package reapplies its name, enabled state, host, port, SSL flag, username and password using NZBGet's restricted login, not its admin password. Creation seeds the `radarr` category defined by NZBGet; later category changes remain user-owned.
 - **Cost:** a restart.
 - **Repeat safety:** not idempotent; each run reverses selection. Reconciliation reuses the stored id or reserved case-insensitive name. Disconnecting leaves qBittorrent and manually added clients with other names untouched.

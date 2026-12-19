@@ -15,7 +15,7 @@ export const nextexplorerMountpoint = '/mnt/nextexplorer'
 export const qbittorrentMountpoint = '/mnt/qbittorrent'
 export const nzbgetMountpoint = '/mnt/nzbget'
 export const prowlarrMountpoint = '/mnt/prowlarr'
-// Must match qBittorrent's shared-volume mount path.
+// Must match qBittorrent's and NZBGet's shared-volume mount path.
 export const sharedVolumePath = (name: string) => `/mnt/volumes/${name}`
 
 // A grant counts as configured storage even when the volume is offline.
